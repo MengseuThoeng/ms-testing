@@ -1,0 +1,81 @@
+spring:
+  application:
+    name: api-gateway
+#  security:
+#    oauth2:
+#      resourceserver:
+#        jwt:
+#          issuer-uri: http://localhost:8080/realms/myrealm
+#  oauth2:
+#    client:
+#      provider:
+#        keycloak:
+#          issuer-uri: http://localhost:8080/realms/myrealm
+#      registration:
+#        keycloak:
+#          provider: keycloak
+#          client_id: nextjs
+#          client_secret: cqc16CreyofqzSx2BoAPZINPjhgwZoMu
+#          redirect-uri: http://localhost:9999
+  security:
+    oauth2:
+      client:
+        provider:
+          keycloak:
+            issuer-uri: http://localhost:8080/realms/dmc
+        registration:
+          nextjs:
+            provider: keycloak
+            client_id: auth_code
+            client_secret: XqNAzdwCyxvX292M3wHq1T8tddqleh9l
+            redirect-uri: http://localhost:9999/login/oauth2/code/nextjs
+            scope:
+              - openid
+
+  cloud:
+    gateway:
+      server:
+        webflux:
+          discovery:
+            locator:
+              enabled: true
+              lower-case-service-id: true
+          routes:
+            - id : customer
+              uri : lb://customer-service
+              predicates:
+                - Path=/customer/**
+              filters:
+                - RewritePath=/customer/(?<segment>.*),/$\{segment}
+            - id : nextjs
+              uri : http://localhost:3000
+              predicates:
+                - Path=/**
+          default-filters:
+            - SaveSession
+            - TokenRelay
+
+
+server:
+  port: 9999
+
+eureka:
+  instance:
+    instance-id: ${spring.application.name}:${server.port}
+    prefer-ip-address: true
+
+
+management:
+  endpoint:
+    gateway:
+      access: read_only
+  endpoints:
+    web:
+      exposure:
+        include: "*"
+
+
+system:
+  properties:
+    io.netty.resolve.dns.native: false
+
