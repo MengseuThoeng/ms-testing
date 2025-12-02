@@ -1,0 +1,168 @@
+Nice — here’s a clear, non-code explanation you can hand to your teammate. It explains the problem in simple terms and gives an exact UI **step-by-step guide** to create the Keycloak realm and clients needed for SSO so your Dashboard BFF and Customer BFF will share login (no repeated prompts).
+
+Speak to them like: “Follow these Keycloak steps exactly — I configured the BFFs to use shared sessions/SSO so we don’t force users to log in twice.”
+
+---
+
+# 1) Short explanation of the problem (one paragraph you can paste)
+
+We have several Next.js micro-frontends, each backed by its own Spring BFF (dashboard-bff, customer-bff). Right now login happens only through the Dashboard BFF, so when the front-end opens the Customer MF it talks to `customer-bff` which doesn’t see the dashboard session and forces another login. The correct fix is SSO: a central identity provider (Keycloak) that holds a single login session for the user. Each BFF becomes an OAuth2/OIDC client of Keycloak. When a BFF needs authentication it redirects to Keycloak; Keycloak already has the user session and returns tokens immediately (no prompt). This gives seamless single sign-on across all BFFs and micro-frontends.
+
+---
+
+# 2) What you need to create in Keycloak (high level)
+
+* A new **Realm** for your environment (e.g., `myrealm`).
+* Two **Clients** (one per BFF): e.g. `dashboard-bff` and `customer-bff`. They should be **confidential** clients using the Authorization Code flow.
+* A **test user** to verify login.
+* (Optional) **Service account / token-exchange** configuration if you need BFF-to-BFF token exchange or service tokens.
+* Proper **Redirect URIs**, **Web Origins**, **Mappers** (so roles/claims appear in tokens), and **Token TTL** settings.
+
+---
+
+# 3) Exact step-by-step UI guide (click-by-click) to create the Realm and clients
+
+### A — Open the Admin Console
+
+1. Open Keycloak Admin UI: `https://<YOUR_KEYCLOAK_HOST>/auth/` → click **Administration Console** and log in as admin.
+
+### B — Create Realm
+
+1. Top-left: click the **realm dropdown** → click **Create realm**.
+2. In the dialog:
+
+   * **Realm name**: `myrealm` (or your preferred name).
+   * Click **Create**.
+3. You are now inside `myrealm` (confirm name in top-left).
+
+### C — Create Clients (Dashboard and Customer BFFs)
+
+For each BFF do the following (repeat twice, once for `dashboard-bff`, once for `customer-bff`):
+
+1. Left menu → **Clients** → **Create**.
+2. Fill:
+
+   * **Client ID**: `dashboard-bff` (or `customer-bff`).
+   * **Client Protocol**: `openid-connect`.
+   * Click **Save**.
+3. On the Client Settings page set:
+
+   * **Root URL**: `https://dashboard.example.com` (or `https://customer.example.com`).
+   * **Valid Redirect URIs**: `https://dashboard.example.com/*` (use the exact redirect your Spring app uses, e.g. `https://dashboard.example.com/login/oauth2/code/keycloak`).
+   * **Web Origins**: `https://dashboard.example.com` (or use `+` during dev; use explicit origins in production).
+   * **Access Type**: select **confidential** (this means server-side client with a secret).
+   * **Standard Flow Enabled**: **ON** (authorization code).
+   * **Direct Access Grants Enabled**: OFF unless you intentionally need ROPC.
+   * **Service Accounts Enabled**: ON if you want the client to have a service account (useful for token exchange / machine-to-machine).
+   * Click **Save** again if you changed settings.
+4. After Save → open the **Credentials** tab → copy the **Client Secret** and give to your BFF (store in env variable). Keep it secret.
+
+### D — Configure Mappers (so roles appear in tokens)
+
+1. Clients → select client → **Mappers** tab → **Create** mapper(s).
+2. Typical mappers:
+
+   * Map **realm roles** into tokens so services can check roles.
+   * Use mapper type `User Realm Role` or `User Client Role`.
+   * Token Claim Name: `roles` (or `realm_access.roles` depending on how you want it).
+   * Check **Add to ID token** and **Add to access token**.
+3. Save.
+
+### E — Create Roles (optional: if you need role-based checks)
+
+1. Left menu → **Roles** → **Add Role**.
+2. Create realm-level roles such as `USER`, `ADMIN`, `BFF_SERVICE`.
+3. You can also create client-specific roles under a client (Clients → select client → Roles).
+
+### F — Create a Test User
+
+1. Left menu → **Users** → **Add user**.
+2. Username: `testuser`, Email (optional), Enabled: ON → click **Save**.
+3. After saving, open the user, go to **Credentials** tab → set a password and toggle **Temporary**: OFF so it’s permanent.
+4. Optionally assign roles: User → Role Mappings → select realm or client roles and add.
+
+### G — Token settings (realm-level)
+
+1. Left menu → **Realm settings** → **Tokens** tab.
+2. Configure:
+
+   * Access Token Lifespan (e.g., 5–15 minutes recommended).
+   * Refresh Token Lifespan as needed (longer).
+   * SSO Session Idle / Max if you want to tune SSO cookie lifetime.
+3. Save.
+
+### H — (Optional) Support token exchange / service account
+
+If BFFs need exchanged tokens for different audiences or machine tokens:
+
+1. Clients → select client → **Service Account Roles** → grant roles to the client’s service account.
+2. Ensure the requesting client has permissions to perform token exchange (you may need to assign impersonation/exchange roles or configure the realm policies that allow token exchange).
+3. Token exchange endpoint: `https://<KEYCLOAK_HOST>/realms/myrealm/protocol/openid-connect/token` with `grant_type=urn:ietf:params:oauth:grant-type:token-exchange` (server-side only).
+
+---
+
+# 4) How the BFFs should be configured conceptually (what to tell the dev)
+
+* Each BFF is registered as a **confidential** client in Keycloak.
+* Each BFF uses OIDC Authorization Code flow with its client-id and client-secret.
+* When a user requests a BFF page and is unauthenticated, the BFF redirects the browser to Keycloak login URL.
+* Keycloak authenticates once and sets an SSO cookie for the realm domain (Keycloak domain).
+* When the browser visits the other BFF, that BFF will redirect to Keycloak; Keycloak will detect the active SSO session and immediately return a code → the BFF exchanges it for tokens (no user interaction).
+* BFFs should call Keycloak token endpoint server-side (using client-secret) to exchange code for tokens and optionally to refresh tokens.
+
+(You don’t need to share the session cookie between BFFs — Keycloak SSO handles it. Shared sessions in Redis is a separate alternative.)
+
+---
+
+# 5) How to test SSO after you finish configuration (step-by-step)
+
+1. Start Keycloak and ensure your realm and clients exist.
+2. Start `dashboard-bff` configured with `client-id=dashboard-bff` and its client-secret and proper redirect URL.
+3. Visit `https://dashboard.example.com/` → you should be redirected to Keycloak login page.
+4. Log in with `testuser` → you should be redirected back to Dashboard and be authenticated.
+5. Now open `https://customer.example.com/` (in same browser):
+
+   * The browser will be redirected to Keycloak and should NOT prompt credentials; Keycloak recognizes the SSO session and returns immediately, so customer-bff will authenticate without asking the user again.
+6. If you see the login prompt again on the second app, check these common issues:
+
+   * Redirect URIs mismatch or invalid (Keycloak will return `invalid_redirect_uri`).
+   * Web Origins or CORS blocking the front-end calls.
+   * Keycloak cookies are on a different domain and not accessible (e.g., using different hosts, or running on `localhost` without correct host entries).
+   * Client secret wrong or client misconfigured (confidential vs public).
+
+---
+
+# 6) Troubleshooting checklist (quick)
+
+* **Invalid redirect URI** → verify exact redirect URL in client settings matches what the BFF uses.
+* **Browser still prompts on second app** → confirm Keycloak set an SSO cookie (check browser storage for cookies from Keycloak domain). If no cookie, Keycloak session not created or cookie domain issue.
+* **CORS / Web Origins errors** → set Web Origins exactly or use `+` for development.
+* **Tokens missing roles/claims** → check Mappers and ensure roles are added to access token.
+* **Token refresh problems** → check refresh token TTL in realm tokens, and ensure BFF stores authorized client properly.
+* **Local dev issues** → map hostnames in `/etc/hosts` to create subdomain-like testing, and either disable `secure` cookie or run local HTTPS.
+
+---
+
+# 7) Security & production notes to pass to the team
+
+* Use HTTPS everywhere — Keycloak and all BFFs must run on HTTPS in production.
+* Keep client secrets secure, use vaults or environment variables.
+* Use short-lived access tokens; use refresh tokens server-side (httpOnly cookies or stored in BFF).
+* Use PKCE where possible and Authorization Code for confidential BFFs.
+* Consider token revocation and single logout flows if you need to log users out globally.
+* Use role mapping and fine-grained client roles for least privilege.
+
+---
+
+# 8) One-paragraph you can paste into a message to the dev or PM
+
+Please create a Keycloak realm named `myrealm`. In it create two confidential clients: `dashboard-bff` and `customer-bff`. For each client set the Root URL and Valid Redirect URI to the exact BFF callback (e.g. `https://dashboard.example.com/login/oauth2/code/keycloak`), set Web Origins to the app origin, enable Standard Flow, and copy the client secret. Create a test user and give it necessary roles. Tune realm token TTLs for access/refresh. After that, configure each Spring BFF to use OIDC with the corresponding client credentials — this will enable single sign-on via Keycloak so the user logs in once and all BFFs accept that session without prompting again.
+
+---
+
+If you want, I can now:
+
+* produce a one-page checklist (compact) for the ops person that lists exact UI clicks + exact example values to paste into Keycloak fields, or
+* produce the short message/PR text you can paste into your repo or Slack for the dev to follow.
+
+Which one should I produce next?

@@ -18,34 +18,50 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class AuthController {
 
+    @GetMapping("/test")
+    public Map<String, Object> test() {
+        Map<String, Object> response = new HashMap<>();
+        response.put("message", "Gateway is working!");
+        response.put("timestamp", System.currentTimeMillis());
+        return response;
+    }
+
     @GetMapping("/me")
     public Map<String, Object> auth(@AuthenticationPrincipal OidcUser oidcUser) {
 
+        System.out.println("\n========================================");
+        System.out.println("📞 /api/v1/auth/me endpoint called!");
+        System.out.println("========================================");
+
+        if (oidcUser == null) {
+            System.out.println("❌ ERROR: oidcUser is NULL - User not authenticated!");
+            Map<String, Object> error = new HashMap<>();
+            error.put("error", "Not authenticated");
+            error.put("message", "Please login first");
+            return error;
+        }
+
+        System.out.println("✅ User IS authenticated!");
         System.out.println("=== USER INFO ===");
         System.out.println("User ID: " + oidcUser.getSubject());
         System.out.println("Username: " + oidcUser.getPreferredUsername());
         System.out.println("Email: " + oidcUser.getEmail());
-        System.out.println("Name: " + oidcUser.getFullName());
+        System.out.println("First Name: " + oidcUser.getGivenName());
+        System.out.println("Last Name: " + oidcUser.getFamilyName());
 
         // Get profile_id from claims
         String profileId = oidcUser.getClaimAsString("profile_id");
         System.out.println("Profile ID: " + profileId);
 
-        System.out.println("\n=== ALL CLAIMS ===");
-        oidcUser.getClaims().forEach((key, value) -> {
-            System.out.println(key + " = " + value);
-        });
-
         Map<String, Object> response = new HashMap<>();
         response.put("userId", oidcUser.getSubject());
         response.put("username", oidcUser.getPreferredUsername());
         response.put("email", oidcUser.getEmail());
-        response.put("name", oidcUser.getFullName());
         response.put("firstName", oidcUser.getGivenName());
         response.put("lastName", oidcUser.getFamilyName());
-        response.put("profile_id", profileId);
-        response.put("emailVerified", oidcUser.getEmailVerified());
-        response.put("allClaims", oidcUser.getClaims());
+
+        System.out.println("📤 Sending response: " + response);
+        System.out.println("========================================\n");
 
         return response;
     }

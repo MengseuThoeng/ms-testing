@@ -5,12 +5,12 @@ spring:
     oauth2:
       resourceserver:
         jwt:
-          issuer-uri: http://localhost:8080/realms/myrealm
+          issuer-uri: https://auth.seu-shop.online/realms/dmc
   datasource:
     driver-class-name: org.postgresql.Driver
-    url: jdbc:postgresql://localhost:5001/customer
+    url: jdbc:postgresql://localhost:5168/customer
     username: postgres
-    password: qwer
+    password: postgres
   jpa:
     hibernate:
       ddl-auto: update

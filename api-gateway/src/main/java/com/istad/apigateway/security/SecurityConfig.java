@@ -25,11 +25,21 @@ public class SecurityConfig {
     @Bean
     public SecurityWebFilterChain springSecurityFilterChain(ServerHttpSecurity http) {
 
+        // Configure CORS
+        http.cors(cors -> cors.disable());
+
         http.authorizeExchange(exchange ->
                 exchange
                         .pathMatchers("/logout").authenticated()
                         .pathMatchers("/dashboard").authenticated()
                         .pathMatchers("/api/v1/auth/me").authenticated()
+                        .pathMatchers("/api/v1/auth/test").permitAll()
+                        .pathMatchers("/api/v1/session/**").authenticated()
+                        .pathMatchers("/testing").authenticated()
+                        .pathMatchers("/mis/**").permitAll()
+                        .pathMatchers("/api/v1/admin/sessions/**").permitAll()
+                        .pathMatchers("/api/v1/debug/**").permitAll()
+                        .pathMatchers("/actuator/**").permitAll()
                         .anyExchange().permitAll()
         );
 

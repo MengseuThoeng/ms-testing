@@ -1,7 +1,12 @@
 spring:
   application:
     name: api-gateway
-#  security:
+
+  session:
+    redis:
+      flush-mode: immediate
+
+  #  security:
 #    oauth2:
 #      resourceserver:
 #        jwt:
@@ -17,17 +22,18 @@ spring:
 #          client_id: nextjs
 #          client_secret: cqc16CreyofqzSx2BoAPZINPjhgwZoMu
 #          redirect-uri: http://localhost:9999
+
   security:
     oauth2:
       client:
         provider:
           keycloak:
-            issuer-uri: http://localhost:8080/realms/dmc
+            issuer-uri: https://auth.seu-shop.online/realms/dmc
         registration:
           nextjs:
             provider: keycloak
             client_id: auth_code
-            client_secret: XqNAzdwCyxvX292M3wHq1T8tddqleh9l
+            client_secret: zPqdm3V8KZjIW98d09LV1KmZcvVk7Dmz
             redirect-uri: http://localhost:9999/login/oauth2/code/nextjs
             scope:
               - openid
@@ -41,19 +47,24 @@ spring:
               enabled: true
               lower-case-service-id: true
           routes:
-            - id : customer
-              uri : lb://customer-service
-              predicates:
-                - Path=/customer/**
-              filters:
-                - RewritePath=/customer/(?<segment>.*),/$\{segment}
-            - id : nextjs
-              uri : http://localhost:3000
+#            - id: customer
+#              uri: lb://customer-service
+#              predicates:
+#                - Path=/customer/**
+#              filters:
+#                - RewritePath=/customer/(?<segment>.*),/$\{segment}
+            - id: nextjs
+              uri: http://localhost:3000
               predicates:
                 - Path=/**
+
           default-filters:
             - SaveSession
             - TokenRelay
+  data:
+    redis:
+      port: 6379
+      host: 159.65.8.211
 
 
 server:
@@ -77,5 +88,21 @@ management:
 
 system:
   properties:
-    io.netty.resolve.dns.native: false
+    io.netty.resolver.dns.native: false
+    reactor.netty.http.client.preferNative: false
+
+
+# Logging Configuration - Debug Mode
+logging:
+  level:
+    root: INFO
+    org.springframework.cloud.gateway: DEBUG
+    org.springframework.security: DEBUG
+    org.springframework.web: DEBUG
+    org.springframework.session: DEBUG
+    reactor.netty: DEBUG
+    com.istad.apigateway: DEBUG
+  pattern:
+    console: "%d{HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"
+
 

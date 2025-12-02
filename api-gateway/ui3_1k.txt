@@ -1,0 +1,229 @@
+# MIS UI Configuration (Port 3001)
+
+## Your Gateway Routes
+
+When you access `http://localhost:9999/mis/`, the gateway:
+1. Matches `/mis/**` route
+2. Strips `/mis/` prefix using RewritePath
+3. Routes to port 3001
+
+**Example:**
+- Request: `http://localhost:9999/mis/`
+- Gateway sends: `http://localhost:3001/` ✅
+
+---
+
+## The Problem
+
+Your MIS UI code:
+```javascript
+fetch("/api/v1/auth/me", { credentials: "include" })
+```
+
+When loaded from `http://localhost:9999/mis/`:
+- Base URL is: `http://localhost:9999`
+- Fetch resolves to: `http://localhost:9999/api/v1/auth/me`
+- Gateway matches `/**` route (NOT `/mis/**`)
+- Routes to Next.js (port 3000) ❌
+
+Your MIS UI never receives the request!
+
+---
+
+## Solution 1: Add Next.js API Proxy (Recommended)
+
+Add `next.config.js` to your MIS UI project:
+
+```javascript
+// next.config.js (in MIS UI project - port 3001)
+/** @type {import('next').NextConfig} */
+const nextConfig = {
+  async rewrites() {
+    return [
+      {
+        source: '/api/:path*',
+        destination: 'http://localhost:9999/api/:path*',
+      },
+    ];
+  },
+};
+
+module.exports = nextConfig;
+```
+
+**How it works:**
+- Browser: `http://localhost:9999/mis/` (loads MIS UI)
+- MIS UI fetches: `/api/v1/auth/me`
+- Resolves to: `http://localhost:9999/api/v1/auth/me`
+- Gateway routes to Next.js (3000)
+- Next.js (3000) proxies to gateway controller
+- Returns user data ✅
+
+---
+
+## Solution 2: Use Absolute URL in Fetch
+
+Change your MIS UI fetch:
+
+```javascript
+// Instead of:
+fetch("/api/v1/auth/me", { credentials: "include" })
+
+// Use:
+const GATEWAY_URL = "http://localhost:9999";
+fetch(`${GATEWAY_URL}/api/v1/auth/me`, {
+  credentials: "include",
+  mode: "cors"
+})
+```
+
+**But this requires CORS configuration in the gateway!**
+
+---
+
+## Solution 3: Create MIS UI API Route
+
+Create this file in your MIS UI (port 3001):
+
+```typescript
+// app/api/v1/auth/me/route.ts
+import { NextRequest, NextResponse } from 'next/server';
+
+export async function GET(request: NextRequest) {
+  try {
+    const cookie = request.headers.get('cookie') || '';
+
+    // Call the gateway controller
+    const response = await fetch('http://localhost:9999/api/v1/auth/me', {
+      headers: {
+        'Cookie': cookie,
+      },
+    });
+
+    if (!response.ok) {
+      return NextResponse.json(
+        { error: 'Failed to fetch user' },
+        { status: response.status }
+      );
+    }
+
+    const data = await response.json();
+    return NextResponse.json(data);
+
+  } catch (error) {
+    console.error('Error:', error);
+    return NextResponse.json(
+      { error: 'Internal server error' },
+      { status: 500 }
+    );
+  }
+}
+```
+
+---
+
+## How It Should Work
+
+### After Adding Proxy (Solution 1 or 3):
+
+```
+1. Browser: http://localhost:9999/mis/
+   ↓
+2. Gateway routes to: http://localhost:3001/
+   ↓
+3. MIS UI loads
+   ↓
+4. MIS UI fetches: /api/v1/auth/me
+   ↓
+5. Resolves to: http://localhost:9999/api/v1/auth/me
+   ↓
+6. Gateway routes to Next.js (3000)
+   ↓
+7. Next.js (3000) proxies to gateway controller
+   ↓
+8. Gateway controller returns user data
+   ↓
+9. MIS UI receives data ✅
+```
+
+---
+
+## Test Steps
+
+### 1. Add next.config.js to MIS UI (port 3001):
+```javascript
+/** @type {import('next').NextConfig} */
+const nextConfig = {
+  async rewrites() {
+    return [
+      {
+        source: '/api/:path*',
+        destination: 'http://localhost:9999/api/:path*',
+      },
+    ];
+  },
+};
+
+module.exports = nextConfig;
+```
+
+### 2. Restart MIS UI:
+```bash
+cd your-mis-ui-project
+npm run dev -- -p 3001
+```
+
+### 3. Test:
+```
+1. Login: http://localhost:9999/api/v1/auth/me
+2. Visit: http://localhost:9999/mis/
+3. Should show user data! ✅
+```
+
+---
+
+## Why You Need This
+
+Your gateway configuration:
+```yaml
+routes:
+  - id: misui
+    path: /mis/**
+    uri: http://localhost:3001
+  - id: nextjs
+    path: /**
+    uri: http://localhost:3000
+```
+
+When MIS UI fetches `/api/v1/auth/me`:
+- Matches `/**` route → Goes to port 3000
+- NOT `/mis/**` route!
+
+So either:
+- Port 3000 needs to proxy it
+- OR port 3001 needs to proxy it
+- OR use absolute URLs with CORS
+
+**Recommended: Add next.config.js proxy to MIS UI (port 3001)!** ✅
+
+---
+
+## Quick Fix
+
+**In your MIS UI project (port 3001), create `next.config.js`:**
+
+```javascript
+module.exports = {
+  async rewrites() {
+    return [
+      {
+        source: '/api/:path*',
+        destination: 'http://localhost:9999/api/:path*',
+      },
+    ];
+  },
+};
+```
+
+**Restart MIS UI and test!** ✅
+
